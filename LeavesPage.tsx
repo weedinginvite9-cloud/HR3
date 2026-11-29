@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, FileText, Upload, X } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
-import { Employee, LeaveRequest, RequestStatus } from './database';
+import { Company, Employee, LeaveRequest, RequestStatus } from './database';
+
+const MAX_CERTIFICATE_SIZE = 5 * 1024 * 1024;
+const ALLOWED_CERTIFICATE_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export function LeavesPage() {
   const { profile, company, employee, t, locale } = useAuth();
   const canReview = profile?.role === 'hr' || profile?.role === 'manager';
+  const isHr = profile?.role === 'hr';
 
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -17,6 +21,12 @@ export function LeavesPage() {
     days_count: 1,
     reason: '',
   });
+  const [certificate, setCertificate] = useState<File | null>(null);
+  const [hrEmail, setHrEmail] = useState((company as Company | null)?.hr_notification_email || '');
+  const [message, setMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const isSickLeave = /مرض|sick/i.test(form.leave_type);
 
   const loadData = async () => {
     const [{ data: reqs }, { data: emps }] = await Promise.all([
@@ -31,10 +41,57 @@ export function LeavesPage() {
     loadData();
   }, []);
 
+  useEffect(() => {
+    setHrEmail((company as Company | null)?.hr_notification_email || '');
+  }, [company?.id]);
+
+  const saveHrEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!company || !isHr) return;
+    setSaving(true);
+    setMessage(null);
+    const { error } = await supabase
+      .from('companies')
+      .update({ hr_notification_email: hrEmail.trim().toLowerCase() || null })
+      .eq('id', company.id);
+    setSaving(false);
+    setMessage(error
+      ? (locale === 'ar' ? 'تعذر حفظ البريد: ' : 'Could not save email: ') + error.message
+      : (locale === 'ar' ? 'تم حفظ بريد إشعارات الموارد البشرية.' : 'HR notification email saved.'));
+  };
+
   const submitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !employee) return;
-    await supabase.from('leave_requests').insert({
+    setSaving(true);
+    setMessage(null);
+
+    if (isSickLeave && !certificate) {
+      setMessage(locale === 'ar' ? 'ارفق الشهادة الطبية لطلب الإجازة المرضية.' : 'Attach a medical certificate for sick leave.');
+      setSaving(false);
+      return;
+    }
+    if (certificate && (!ALLOWED_CERTIFICATE_TYPES.includes(certificate.type) || certificate.size > MAX_CERTIFICATE_SIZE)) {
+      setMessage(locale === 'ar' ? 'الملف يجب أن يكون PDF أو JPG أو PNG وبحد أقصى 5 ميجابايت.' : 'File must be PDF, JPG or PNG and no larger than 5 MB.');
+      setSaving(false);
+      return;
+    }
+
+    let certificatePath: string | null = null;
+    if (certificate) {
+      const extension = certificate.name.split('.').pop()?.toLowerCase() || 'pdf';
+      certificatePath = `${company.id}/${employee.id}/${crypto.randomUUID()}.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from('medical-certificates')
+        .upload(certificatePath, certificate, { contentType: certificate.type, upsert: false });
+      if (uploadError) {
+        setMessage((locale === 'ar' ? 'تعذر رفع الشهادة: ' : 'Certificate upload failed: ') + uploadError.message);
+        setSaving(false);
+        return;
+      }
+    }
+
+    const { data: created, error } = await supabase.from('leave_requests').insert({
       company_id: company.id,
       employee_id: employee.id,
       leave_type: form.leave_type.trim(),
@@ -42,31 +99,94 @@ export function LeavesPage() {
       end_date: form.end_date,
       days_count: Number(form.days_count),
       reason: form.reason.trim() || null,
+      medical_certificate_path: certificatePath,
+    }).select('id').single();
+
+    if (error) {
+      if (certificatePath) await supabase.storage.from('medical-certificates').remove([certificatePath]);
+      setMessage((locale === 'ar' ? 'تعذر تقديم الطلب: ' : 'Could not submit request: ') + error.message);
+      setSaving(false);
+      return;
+    }
+
+    const { error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+      body: { request_id: created.id, event: 'submitted' },
     });
     setForm({ leave_type: '', start_date: '', end_date: '', days_count: 1, reason: '' });
-    loadData();
+    setCertificate(null);
+    const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
+    if (fileInput) fileInput.value = '';
+    setMessage(notifyError
+      ? (locale === 'ar' ? 'تم تقديم الطلب، لكن تعذر إرسال إشعار الموارد البشرية.' : 'Request submitted, but the HR notification could not be sent.')
+      : (locale === 'ar' ? 'تم تقديم طلب الإجازة بنجاح.' : 'Leave request submitted successfully.'));
+    setSaving(false);
+    await loadData();
   };
 
   const reviewRequest = async (id: string, status: RequestStatus) => {
     if (!profile) return;
-    await supabase
+    setSaving(true);
+    const { error } = await supabase
       .from('leave_requests')
       .update({ status, reviewed_by: profile.id, reviewed_at: new Date().toISOString() })
       .eq('id', id);
-    loadData();
+    if (error) {
+      setMessage((locale === 'ar' ? 'تعذر تحديث الطلب: ' : 'Could not update request: ') + error.message);
+      setSaving(false);
+      return;
+    }
+    const { error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+      body: { request_id: id, event: 'reviewed' },
+    });
+    setMessage(notifyError
+      ? (locale === 'ar' ? 'تم تحديث حالة الطلب، لكن تعذر إرسال إشعار الموظف.' : 'Request updated, but employee notification could not be sent.')
+      : (locale === 'ar' ? 'تم تحديث حالة الطلب.' : 'Request status updated.'));
+    setSaving(false);
+    await loadData();
+  };
+
+  const openCertificate = async (path: string) => {
+    const { data, error } = await supabase.storage
+      .from('medical-certificates')
+      .createSignedUrl(path, 60);
+    if (error || !data?.signedUrl) {
+      setMessage(locale === 'ar' ? 'تعذر فتح الشهادة الطبية.' : 'Could not open medical certificate.');
+      return;
+    }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (
     <div className="space-y-6">
+      {isHr && (
+        <form onSubmit={saveHrEmail} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+          <div>
+            <h3 className="font-bold text-slate-800 text-sm">{locale === 'ar' ? 'بريد إشعارات الموارد البشرية' : 'HR Notification Email'}</h3>
+            <p className="text-xs text-slate-500 mt-1">{locale === 'ar' ? 'سيصل إليه إشعار عند تقديم طلب إجازة.' : 'Leave request notifications will be sent to this address.'}</p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="email"
+              required
+              value={hrEmail}
+              onChange={(e) => setHrEmail(e.target.value)}
+              placeholder="hr@company.com"
+              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium disabled:opacity-50">
+              {locale === 'ar' ? 'حفظ البريد' : 'Save Email'}
+            </button>
+          </div>
+        </form>
+      )}
+
       {employee && (
         <form
           onSubmit={submitRequest}
           className="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
         >
           <div>
-            <label className="block text-xs text-slate-600 mb-1">
-              {locale === 'ar' ? 'نوع الإجازة' : 'Leave Type'}
-            </label>
+            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'نوع الإجازة' : 'Leave Type'}</label>
             <input
               type="text"
               required
@@ -77,61 +197,36 @@ export function LeavesPage() {
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-600 mb-1">
-              {locale === 'ar' ? 'من تاريخ' : 'Start Date'}
-            </label>
-            <input
-              type="date"
-              required
-              value={form.start_date}
-              onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-              className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm"
-            />
+            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'من تاريخ' : 'Start Date'}</label>
+            <input type="date" required value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm" />
           </div>
           <div>
-            <label className="block text-xs text-slate-600 mb-1">
-              {locale === 'ar' ? 'إلى تاريخ' : 'End Date'}
-            </label>
-            <input
-              type="date"
-              required
-              value={form.end_date}
-              onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-              className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm"
-            />
+            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'إلى تاريخ' : 'End Date'}</label>
+            <input type="date" required value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm" />
           </div>
           <div>
-            <label className="block text-xs text-slate-600 mb-1">
-              {locale === 'ar' ? 'عدد الأيام' : 'Days'}
-            </label>
-            <input
-              type="number"
-              min={1}
-              required
-              value={form.days_count}
-              onChange={(e) => setForm({ ...form, days_count: Number(e.target.value) })}
-              className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm"
-            />
+            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'عدد الأيام' : 'Days'}</label>
+            <input type="number" min={1} required value={form.days_count} onChange={(e) => setForm({ ...form, days_count: Number(e.target.value) })} className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm" />
           </div>
           <div>
-            <label className="block text-xs text-slate-600 mb-1">
-              {locale === 'ar' ? 'السبب' : 'Reason'}
-            </label>
-            <input
-              type="text"
-              value={form.reason}
-              onChange={(e) => setForm({ ...form, reason: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
+            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'السبب' : 'Reason'}</label>
+            <input type="text" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
           </div>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium"
-          >
-            {t.common.add}
+          <div className="lg:col-span-1">
+            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'الشهادة الطبية' : 'Medical Certificate'}</label>
+            <label htmlFor="medical-certificate" className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-xs cursor-pointer hover:bg-slate-50">
+              <Upload className="w-4 h-4 shrink-0" />
+              <span className="truncate">{certificate?.name || (locale === 'ar' ? 'إرفاق PDF أو صورة' : 'Attach PDF or image')}</span>
+            </label>
+            <input id="medical-certificate" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setCertificate(e.target.files?.[0] || null)} className="sr-only" />
+          </div>
+          <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium disabled:opacity-50">
+            {saving ? t.common.loading : t.common.add}
           </button>
         </form>
       )}
+
+      {message && <p role="status" className="text-sm text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-xl p-3">{message}</p>}
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-200">
@@ -145,60 +240,40 @@ export function LeavesPage() {
                 <th className="p-3 text-start">{locale === 'ar' ? 'النوع' : 'Type'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'الفترة' : 'Period'}</th>
                 <th className="p-3 text-start">{locale === 'ar' ? 'الأيام' : 'Days'}</th>
+                <th className="p-3 text-start">{locale === 'ar' ? 'الشهادة' : 'Certificate'}</th>
                 <th className="p-3 text-start">{t.common.status}</th>
                 {canReview && <th className="p-3 text-start">{t.common.actions}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {requests.length === 0 ? (
-                <tr>
-                  <td colSpan={canReview ? 6 : 5} className="p-6 text-center text-slate-400">
-                    {t.common.noData}
+                <tr><td colSpan={canReview ? 7 : 6} className="p-6 text-center text-slate-400">{t.common.noData}</td></tr>
+              ) : requests.map((req) => (
+                <tr key={req.id} className="hover:bg-slate-50">
+                  <td className="p-3 font-medium">{employees.find((e) => e.id === req.employee_id)?.full_name || '—'}</td>
+                  <td className="p-3">{req.leave_type}</td>
+                  <td className="p-3 text-xs">{req.start_date} → {req.end_date}</td>
+                  <td className="p-3">{req.days_count}</td>
+                  <td className="p-3">
+                    {req.medical_certificate_path ? (
+                      <button type="button" onClick={() => openCertificate(req.medical_certificate_path!)} className="inline-flex items-center gap-1 text-indigo-600 hover:underline">
+                        <FileText className="w-4 h-4" />{locale === 'ar' ? 'عرض' : 'View'}
+                      </button>
+                    ) : '—'}
                   </td>
-                </tr>
-              ) : (
-                requests.map((req) => (
-                  <tr key={req.id} className="hover:bg-slate-50">
-                    <td className="p-3 font-medium">
-                      {employees.find((e) => e.id === req.employee_id)?.full_name || '—'}
-                    </td>
-                    <td className="p-3">{req.leave_type}</td>
-                    <td className="p-3 text-xs">
-                      {req.start_date} → {req.end_date}
-                    </td>
-                    <td className="p-3">{req.days_count}</td>
+                  <td className="p-3"><span className="px-2 py-0.5 rounded-full text-xs bg-slate-100">{t.statuses[req.status]}</span></td>
+                  {canReview && (
                     <td className="p-3">
-                      <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100">
-                        {t.statuses[req.status]}
-                      </span>
+                      {req.status === 'pending' && (
+                        <div className="flex items-center gap-2">
+                          <button type="button" disabled={saving} onClick={() => reviewRequest(req.id, 'approved')} className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50" title={t.common.approve}><Check className="w-4 h-4" /></button>
+                          <button type="button" disabled={saving} onClick={() => reviewRequest(req.id, 'rejected')} className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-50" title={t.common.reject}><X className="w-4 h-4" /></button>
+                        </div>
+                      )}
                     </td>
-                    {canReview && (
-                      <td className="p-3">
-                        {req.status === 'pending' && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => reviewRequest(req.id, 'approved')}
-                              className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                              title={t.common.approve}
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => reviewRequest(req.id, 'rejected')}
-                              className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100"
-                              title={t.common.reject}
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))
-              )}
+                  )}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
