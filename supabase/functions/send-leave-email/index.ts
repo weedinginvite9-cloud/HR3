@@ -81,7 +81,7 @@ Deno.serve(async (req: Request) => {
         })));
       }
     } else {
-      if (actor.role !== "hr" || leave.reviewed_by !== actor.id || !employee.profile_id) {
+      if (!["hr", "manager"].includes(actor.role) || leave.reviewed_by !== actor.id || !employee.profile_id) {
         return json({ error: "Not allowed to notify this review" }, 403);
       }
       const { data: employeeProfile } = await admin.from("profiles")
