@@ -109,16 +109,19 @@ export function LeavesPage() {
       return;
     }
 
-    const { error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+    const { data: notifyData, error: notifyError } = await supabase.functions.invoke('send-leave-email', {
       body: { request_id: created.id, event: 'submitted' },
     });
     setForm({ leave_type: '', start_date: '', end_date: '', days_count: 1, reason: '' });
     setCertificate(null);
     const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
     if (fileInput) fileInput.value = '';
-    setMessage(notifyError
-      ? (locale === 'ar' ? 'تم تقديم الطلب، لكن تعذر إرسال إشعار الموارد البشرية.' : 'Request submitted, but the HR notification could not be sent.')
-      : (locale === 'ar' ? 'تم تقديم طلب الإجازة بنجاح.' : 'Leave request submitted successfully.'));
+    const notificationFailed = Boolean(notifyError) || notifyData?.email_sent === false;
+    setMessage(!notificationFailed
+      ? (locale === 'ar' ? 'تم تقديم طلب الإجازة وإرسال الإشعار بنجاح.' : 'Leave request submitted and notification sent.')
+      : notifyData?.notification_saved
+        ? (locale === 'ar' ? 'تم تقديم الطلب وحفظ الشهادة، ووصل الإشعار داخل النظام. تعذر إرسال البريد الإلكتروني.' : 'Request and certificate saved. In-app notification was delivered, but email could not be sent.')
+        : (locale === 'ar' ? 'تم تقديم الطلب وحفظ الشهادة، لكن تعذر إرسال إشعار الموارد البشرية. الطلب ظاهر الآن في قائمة الإجازات.' : 'Request and certificate saved, but the HR notification could not be sent. The request is visible in the leave list.'));
     setSaving(false);
     await loadData();
   };
@@ -135,12 +138,15 @@ export function LeavesPage() {
       setSaving(false);
       return;
     }
-    const { error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+    const { data: notifyData, error: notifyError } = await supabase.functions.invoke('send-leave-email', {
       body: { request_id: id, event: 'reviewed' },
     });
-    setMessage(notifyError
-      ? (locale === 'ar' ? 'تم تحديث حالة الطلب، لكن تعذر إرسال إشعار الموظف.' : 'Request updated, but employee notification could not be sent.')
-      : (locale === 'ar' ? 'تم تحديث حالة الطلب.' : 'Request status updated.'));
+    const notificationFailed = Boolean(notifyError) || notifyData?.email_sent === false;
+    setMessage(!notificationFailed
+      ? (locale === 'ar' ? 'تم تحديث حالة الطلب وإرسال الإشعار.' : 'Request status updated and notification sent.')
+      : notifyData?.notification_saved
+        ? (locale === 'ar' ? 'تم تحديث حالة الطلب ووصل الإشعار داخل النظام، لكن تعذر إرسال البريد.' : 'Request updated and in-app notification delivered, but email could not be sent.')
+        : (locale === 'ar' ? 'تم تحديث حالة الطلب، لكن تعذر إرسال الإشعار. راجع قائمة الإشعارات.' : 'Request updated, but notification could not be sent. Check the notifications list.'));
     setSaving(false);
     await loadData();
   };
