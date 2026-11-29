@@ -392,5 +392,67 @@ $$;
 
 revoke all on function public.employee_check_in() from public, anon;
 grant execute on function public.employee_check_in() to authenticated;
+-- 10. Employee check-out RPC (supports check-out after midnight)
+
+create or replace function public.employee_check_out()
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid;
+  v_company_id uuid;
+  v_employee_id uuid;
+  v_now timestamptz := now();
+  v_target_id uuid;
+begin
+  v_uid := auth.uid();
+
+  if v_uid is null then
+    raise exception 'Not authenticated.';
+  end if;
+
+  select e.id, e.company_id
+  into v_employee_id, v_company_id
+  from public.employees e
+  where e.profile_id = v_uid
+    and e.is_active = true
+  limit 1;
+
+  if v_employee_id is null then
+    raise exception 'Active employee record not found for current user.';
+  end if;
+
+  with target as (
+    select a.id
+    from public.attendance_logs a
+    where a.company_id = v_company_id
+      and a.employee_id = v_employee_id
+      and a.check_in is not null
+      and a.check_out is null
+    order by a.work_date desc, a.check_in desc
+    limit 1
+    for update
+  )
+  update public.attendance_logs a
+  set check_out = v_now
+  from target
+  where a.id = target.id
+    and a.company_id = v_company_id
+    and a.employee_id = v_employee_id
+    and a.check_out is null
+  returning a.id into v_target_id;
+
+  if v_target_id is null then
+    raise exception 'No open check-in found, or already checked out.';
+  end if;
+
+  return v_target_id;
+end;
+$$;
+
+revoke all on function public.employee_check_out() from public, anon;
+grant execute on function public.employee_check_out() to authenticated;
 
 -- End of migration 003
