@@ -9,6 +9,7 @@ export interface Company {
   name: string;
   code: string;
   timezone: string;
+  hr_notification_email: string | null;
   created_at: string;
 }
 
@@ -87,6 +88,7 @@ export interface LeaveRequest {
   end_date: string;
   days_count: number;
   reason: string | null;
+  medical_certificate_path: string | null;
   status: RequestStatus;
   reviewed_by: string | null;
   reviewed_at: string | null;
