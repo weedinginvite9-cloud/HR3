@@ -16,20 +16,41 @@ export function AuthPage() {
   const { session, profile, t, locale, setLocale, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMessage(null);
+    if (mode === 'signup' && password !== confirmPassword) {
+      setError(locale === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.');
+      return;
+    }
     setSubmitting(true);
 
     try {
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (signInErr) throw signInErr;
+      if (mode === 'signup') {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim().toLowerCase(),
+          password,
+        });
+        if (signUpError) throw signUpError;
+        setSuccessMessage(
+          data.session
+            ? (locale === 'ar' ? 'تم إنشاء الحساب. جارٍ ربطه بدعوة الموظف.' : 'Account created. Linking your employee invitation.')
+            : (locale === 'ar' ? 'تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيده، ثم ارجع وسجّل الدخول بنفس البريد.' : 'Account created. Check your email to confirm it, then return and sign in.')
+        );
+      } else {
+        const { error: signInErr } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInErr) throw signInErr;
+      }
     } catch (err) {
       setError(
         extractErrorMessage(
@@ -84,11 +105,16 @@ export function AuthPage() {
           </button>
         </div>
 
-        <h1 className="text-lg font-bold text-slate-800 mb-4">{t.auth.login}</h1>
+        <h1 className="text-lg font-bold text-slate-800 mb-4">{mode === 'login' ? t.auth.login : (locale === 'ar' ? 'إنشاء حساب موظف' : 'Create employee account')}</h1>
 
         {error && (
           <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
             {error}
+          </div>
+        )}
+        {successMessage && (
+          <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
+            {successMessage}
           </div>
         )}
 
@@ -126,13 +152,49 @@ export function AuthPage() {
             </div>
           </div>
 
+          {mode === 'signup' && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                {locale === 'ar' ? 'تأكيد كلمة المرور' : 'Confirm password'}
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute top-3 start-3" />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full ps-9 pe-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm"
+                />
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={submitting}
             className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition disabled:opacity-50"
           >
-            {submitting ? t.common.loading : t.auth.login}
+            {submitting ? t.common.loading : mode === 'login' ? t.auth.login : (locale === 'ar' ? 'إنشاء الحساب' : 'Create account')}
           </button>
+          <p className="text-center text-sm text-slate-600">
+            {mode === 'login'
+              ? (locale === 'ar' ? 'موظف جديد؟' : 'New employee?')
+              : (locale === 'ar' ? 'لديك حساب بالفعل؟' : 'Already have an account?')}
+            {' '}
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === 'login' ? 'signup' : 'login');
+                setError(null);
+                setSuccessMessage(null);
+              }}
+              className="font-semibold text-indigo-700 hover:underline"
+            >
+              {mode === 'login' ? (locale === 'ar' ? 'إنشاء حساب' : 'Sign up') : (locale === 'ar' ? 'تسجيل الدخول' : 'Sign in')}
+            </button>
+          </p>
         </form>
       </div>
     </div>

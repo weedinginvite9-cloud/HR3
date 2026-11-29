@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, UserPlus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 import { Department, Employee, Shift } from './database';
@@ -25,16 +25,13 @@ export function EmployeesPage() {
     employee_code: '',
     full_name: '',
     job_title: '',
+    email: '',
     phone: '',
     department_id: '',
     shift_id: '',
   });
-  const [inviteForm, setInviteForm] = useState({
-    email: '',
-    full_name: '',
-    role: 'employee' as 'employee' | 'manager' | 'accountant',
-  });
-  const [inviteMessage, setInviteMessage] = useState<string | null>(null);
+  const [formMessage, setFormMessage] = useState<string | null>(null);
+  const [savingEmployee, setSavingEmployee] = useState(false);
 
   const loadData = async () => {
     const [{ data: emps }, { data: depts }, { data: shs }] = await Promise.all([
@@ -76,47 +73,37 @@ export function EmployeesPage() {
   const addEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company) return;
-    await supabase.from('employees').insert({
-      company_id: company.id,
-      employee_code: empForm.employee_code.trim(),
-      full_name: empForm.full_name.trim(),
-      job_title: empForm.job_title.trim(),
-      phone: empForm.phone.trim() || null,
-      department_id: empForm.department_id || null,
-      shift_id: empForm.shift_id || null,
+    setSavingEmployee(true);
+    setFormMessage(null);
+    const { error } = await supabase.rpc('create_employee_with_invitation', {
+      p_employee_code: empForm.employee_code.trim(),
+      p_full_name: empForm.full_name.trim(),
+      p_job_title: empForm.job_title.trim(),
+      p_email: empForm.email.trim().toLowerCase(),
+      p_phone: empForm.phone.trim() || null,
+      p_department_id: empForm.department_id || null,
+      p_shift_id: empForm.shift_id || null,
     });
+    setSavingEmployee(false);
+    if (error) {
+      setFormMessage((locale === 'ar' ? 'تعذر إضافة الموظف: ' : 'Could not add employee: ') + error.message);
+      return;
+    }
     setEmpForm({
       employee_code: '',
       full_name: '',
       job_title: '',
+      email: '',
       phone: '',
       department_id: '',
       shift_id: '',
     });
-    loadData();
-  };
-
-  const addInvitation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!company || !profile) return;
-    setInviteMessage(null);
-    const { error } = await supabase.from('company_invitations').insert({
-      company_id: company.id,
-      email: inviteForm.email.trim().toLowerCase(),
-      full_name: inviteForm.full_name.trim(),
-      role: inviteForm.role,
-      invited_by: profile.id,
-    });
-    if (error) {
-      setInviteMessage(error.message);
-      return;
-    }
-    setInviteForm({ email: '', full_name: '', role: 'employee' });
-    setInviteMessage(
+    setFormMessage(
       locale === 'ar'
-        ? 'تم تسجيل الصلاحية. أنشئ الحساب للموظف في Supabase Auth ليتمكن من الدخول.'
-        : 'Role invitation saved. Create the user in Supabase Auth to grant access.'
+        ? 'تمت إضافة الموظف وتجهيز دعوة حسابه. يفتح الموظف رابط النظام ويختار «إنشاء حساب» بنفس البريد المسجل.'
+        : 'Employee added and account invitation prepared. The employee can open the app and choose Sign up using this email.'
     );
+    await loadData();
   };
 
   const filtered = employees.filter(
@@ -205,8 +192,7 @@ export function EmployeesPage() {
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
-                  required
-                  placeholder={locale === 'ar' ? 'كود الموظف' : 'Code'}
+                  placeholder={locale === 'ar' ? 'كود الموظف (اختياري)' : 'Code (optional)'}
                   value={empForm.employee_code}
                   onChange={(e) => setEmpForm({ ...empForm, employee_code: e.target.value })}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
@@ -222,9 +208,16 @@ export function EmployeesPage() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
-                  type="text"
+                  type="email"
                   required
-                  placeholder={locale === 'ar' ? 'المسمى الوظيفي' : 'Job Title'}
+                  placeholder={locale === 'ar' ? 'البريد الإلكتروني للموظف' : 'Employee email'}
+                  value={empForm.email}
+                  onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                />
+                <input
+                  type="text"
+                  placeholder={locale === 'ar' ? 'المسمى الوظيفي (اختياري)' : 'Job title (optional)'}
                   value={empForm.job_title}
                   onChange={(e) => setEmpForm({ ...empForm, job_title: e.target.value })}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
@@ -265,70 +258,14 @@ export function EmployeesPage() {
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium"
+                disabled={savingEmployee}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium disabled:opacity-50"
               >
-                <Plus className="w-4 h-4" /> {t.common.add}
+                <Plus className="w-4 h-4" /> {savingEmployee ? t.common.loading : (locale === 'ar' ? 'إضافة الموظف وتجهيز حسابه' : 'Add employee')}
               </button>
+              {formMessage && <p role="status" className="text-xs text-indigo-700">{formMessage}</p>}
             </form>
           </div>
-
-          {/* Authorize System User (HR only) */}
-          <form
-            onSubmit={addInvitation}
-            className="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
-          >
-            <div>
-              <label className="block text-xs text-slate-600 mb-1">
-                {locale === 'ar' ? 'بريد المستخدم المصرح له' : 'Authorized User Email'}
-              </label>
-              <input
-                type="email"
-                required
-                value={inviteForm.email}
-                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-600 mb-1">{t.auth.fullName}</label>
-              <input
-                type="text"
-                required
-                value={inviteForm.full_name}
-                onChange={(e) => setInviteForm({ ...inviteForm, full_name: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-600 mb-1">
-                {locale === 'ar' ? 'الدور' : 'Role'}
-              </label>
-              <select
-                value={inviteForm.role}
-                onChange={(e) =>
-                  setInviteForm({
-                    ...inviteForm,
-                    role: e.target.value as 'employee' | 'manager' | 'accountant',
-                  })
-                }
-                className="w-full px-2 py-2 rounded-lg border border-slate-300 text-sm"
-              >
-                <option value="employee">{t.roles.employee}</option>
-                <option value="manager">{t.roles.manager}</option>
-                <option value="accountant">{t.roles.accountant}</option>
-              </select>
-            </div>
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium"
-            >
-              <UserPlus className="w-4 h-4" />
-              {locale === 'ar' ? 'تصريح مستخدم' : 'Authorize User'}
-            </button>
-            {inviteMessage && (
-              <p className="sm:col-span-4 text-xs text-indigo-700">{inviteMessage}</p>
-            )}
-          </form>
         </>
       )}
 
