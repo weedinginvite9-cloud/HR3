@@ -192,7 +192,15 @@ export function LeavesPage() {
               required
               placeholder={locale === 'ar' ? 'سنوية / مرضية' : 'Annual / Sick'}
               value={form.leave_type}
-              onChange={(e) => setForm({ ...form, leave_type: e.target.value })}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setForm((prev) => ({ ...prev, leave_type: nextType }));
+                if (!/مرض|sick/i.test(nextType)) {
+                  setCertificate(null);
+                  const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
+                  if (fileInput) fileInput.value = '';
+                }
+              }}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
           </div>
@@ -213,12 +221,19 @@ export function LeavesPage() {
             <input type="text" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
           </div>
           <div className="lg:col-span-1">
-            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'الشهادة الطبية' : 'Medical Certificate'}</label>
+            <label className="block text-xs text-slate-600 mb-1">
+              {locale === 'ar' ? 'الشهادة الطبية' : 'Medical Certificate'}{isSickLeave ? ' *' : ''}
+            </label>
             <label htmlFor="medical-certificate" className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-xs cursor-pointer hover:bg-slate-50">
               <Upload className="w-4 h-4 shrink-0" />
               <span className="truncate">{certificate?.name || (locale === 'ar' ? 'إرفاق PDF أو صورة' : 'Attach PDF or image')}</span>
             </label>
-            <input id="medical-certificate" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setCertificate(e.target.files?.[0] || null)} className="sr-only" />
+            <input id="medical-certificate" type="file" required={isSickLeave} accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setCertificate(e.target.files?.[0] || null)} className="sr-only" />
+            {isSickLeave && (
+              <p className="mt-1 text-[11px] text-rose-600">
+                {locale === 'ar' ? 'إرفاق الشهادة إلزامي للإجازة المرضية' : 'A medical certificate is required for sick leave.'}
+              </p>
+            )}
           </div>
           <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium disabled:opacity-50">
             {saving ? t.common.loading : t.common.add}
