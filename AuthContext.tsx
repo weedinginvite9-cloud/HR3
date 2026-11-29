@@ -34,11 +34,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loadUserContext = async (userId: string) => {
-    const { data: prof } = await supabase
+    let { data: prof } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
       .maybeSingle();
+
+    if (!prof) {
+      const { data: claimed } = await supabase.rpc('claim_my_invitation');
+      if (claimed) {
+        const res = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .maybeSingle();
+        prof = res.data;
+      }
+    }
 
     if (prof) {
       setProfile(prof as Profile);
