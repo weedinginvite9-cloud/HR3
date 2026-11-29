@@ -109,16 +109,19 @@ export function LeavesPage() {
       return;
     }
 
-    const { error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+    const { data: notifyData, error: notifyError } = await supabase.functions.invoke('send-leave-email', {
       body: { request_id: created.id, event: 'submitted' },
     });
     setForm({ leave_type: '', start_date: '', end_date: '', days_count: 1, reason: '' });
     setCertificate(null);
     const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
     if (fileInput) fileInput.value = '';
-    setMessage(notifyError
-      ? (locale === 'ar' ? 'تم تقديم الطلب، لكن تعذر إرسال إشعار الموارد البشرية.' : 'Request submitted, but the HR notification could not be sent.')
-      : (locale === 'ar' ? 'تم تقديم طلب الإجازة بنجاح.' : 'Leave request submitted successfully.'));
+    const notificationFailed = Boolean(notifyError) || notifyData?.email_sent === false;
+    setMessage(!notificationFailed
+      ? (locale === 'ar' ? 'تم تقديم طلب الإجازة وإرسال الإشعار بنجاح.' : 'Leave request submitted and notification sent.')
+      : notifyData?.notification_saved
+        ? (locale === 'ar' ? 'تم تقديم الطلب وحفظ الشهادة، ووصل الإشعار داخل النظام. تعذر إرسال البريد الإلكتروني.' : 'Request and certificate saved. In-app notification was delivered, but email could not be sent.')
+        : (locale === 'ar' ? 'تم تقديم الطلب وحفظ الشهادة، لكن تعذر إرسال إشعار الموارد البشرية. الطلب ظاهر الآن في قائمة الإجازات.' : 'Request and certificate saved, but the HR notification could not be sent. The request is visible in the leave list.'));
     setSaving(false);
     await loadData();
   };
@@ -135,12 +138,15 @@ export function LeavesPage() {
       setSaving(false);
       return;
     }
-    const { error: notifyError } = await supabase.functions.invoke('send-leave-email', {
+    const { data: notifyData, error: notifyError } = await supabase.functions.invoke('send-leave-email', {
       body: { request_id: id, event: 'reviewed' },
     });
-    setMessage(notifyError
-      ? (locale === 'ar' ? 'تم تحديث حالة الطلب، لكن تعذر إرسال إشعار الموظف.' : 'Request updated, but employee notification could not be sent.')
-      : (locale === 'ar' ? 'تم تحديث حالة الطلب.' : 'Request status updated.'));
+    const notificationFailed = Boolean(notifyError) || notifyData?.email_sent === false;
+    setMessage(!notificationFailed
+      ? (locale === 'ar' ? 'تم تحديث حالة الطلب وإرسال الإشعار.' : 'Request status updated and notification sent.')
+      : notifyData?.notification_saved
+        ? (locale === 'ar' ? 'تم تحديث حالة الطلب ووصل الإشعار داخل النظام، لكن تعذر إرسال البريد.' : 'Request updated and in-app notification delivered, but email could not be sent.')
+        : (locale === 'ar' ? 'تم تحديث حالة الطلب، لكن تعذر إرسال الإشعار. راجع قائمة الإشعارات.' : 'Request updated, but notification could not be sent. Check the notifications list.'));
     setSaving(false);
     await loadData();
   };
@@ -192,7 +198,15 @@ export function LeavesPage() {
               required
               placeholder={locale === 'ar' ? 'سنوية / مرضية' : 'Annual / Sick'}
               value={form.leave_type}
-              onChange={(e) => setForm({ ...form, leave_type: e.target.value })}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setForm((prev) => ({ ...prev, leave_type: nextType }));
+                if (!/مرض|sick/i.test(nextType)) {
+                  setCertificate(null);
+                  const fileInput = document.getElementById('medical-certificate') as HTMLInputElement | null;
+                  if (fileInput) fileInput.value = '';
+                }
+              }}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
           </div>
@@ -213,12 +227,19 @@ export function LeavesPage() {
             <input type="text" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
           </div>
           <div className="lg:col-span-1">
-            <label className="block text-xs text-slate-600 mb-1">{locale === 'ar' ? 'الشهادة الطبية' : 'Medical Certificate'}</label>
+            <label className="block text-xs text-slate-600 mb-1">
+              {locale === 'ar' ? 'الشهادة الطبية' : 'Medical Certificate'}{isSickLeave ? ' *' : ''}
+            </label>
             <label htmlFor="medical-certificate" className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-xs cursor-pointer hover:bg-slate-50">
               <Upload className="w-4 h-4 shrink-0" />
               <span className="truncate">{certificate?.name || (locale === 'ar' ? 'إرفاق PDF أو صورة' : 'Attach PDF or image')}</span>
             </label>
-            <input id="medical-certificate" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setCertificate(e.target.files?.[0] || null)} className="sr-only" />
+            <input id="medical-certificate" type="file" required={isSickLeave} accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={(e) => setCertificate(e.target.files?.[0] || null)} className="sr-only" />
+            {isSickLeave && (
+              <p className="mt-1 text-[11px] text-rose-600">
+                {locale === 'ar' ? 'إرفاق الشهادة إلزامي للإجازة المرضية' : 'A medical certificate is required for sick leave.'}
+              </p>
+            )}
           </div>
           <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium disabled:opacity-50">
             {saving ? t.common.loading : t.common.add}
