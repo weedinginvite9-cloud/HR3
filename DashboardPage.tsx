@@ -4,7 +4,7 @@ import { supabase } from './supabase';
 import { useAuth } from './AuthContext';
 
 export function DashboardPage() {
-  const { locale } = useAuth();
+  const { locale, company } = useAuth();
   const [stats, setStats] = useState({
     employees: 0,
     presentToday: 0,
@@ -13,7 +13,7 @@ export function DashboardPage() {
   });
 
   useEffect(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: company?.timezone || 'Africa/Cairo' }).format(new Date());
     Promise.all([
       supabase.from('employees').select('id', { count: 'exact', head: true }).eq('is_active', true),
       supabase
@@ -38,7 +38,7 @@ export function DashboardPage() {
         pendingLeaves: leaveRes.count || 0,
       });
     });
-  }, []);
+  }, [company?.timezone]);
 
   const cards = [
     {

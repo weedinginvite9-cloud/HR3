@@ -13,6 +13,13 @@ export function PayrollPage() {
   const { profile, company, t, locale } = useAuth();
   const canManage = profile?.role === 'hr' || profile?.role === 'accountant';
 
+  const formatMoney = (value: number) =>
+    new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-EG', {
+      style: 'currency',
+      currency: 'EGP',
+      maximumFractionDigits: 2,
+    }).format(Number(value || 0));
+
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [adjustments, setAdjustments] = useState<PayrollAdjustment[]>([]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
@@ -317,11 +324,11 @@ export function PayrollPage() {
                     <td className="p-3 font-medium">
                       {employees.find((e) => e.id === item.employee_id)?.full_name || '—'}
                     </td>
-                    <td className="p-3">{item.base_salary}</td>
-                    <td className="p-3 text-emerald-700">{item.total_bonuses}</td>
-                    <td className="p-3 text-rose-700">{item.total_penalties}</td>
-                    <td className="p-3 text-amber-700">{item.total_deductions}</td>
-                    <td className="p-3 font-bold">{item.net_salary}</td>
+                    <td className="p-3">{formatMoney(item.base_salary)}</td>
+                    <td className="p-3 text-emerald-700">{formatMoney(item.total_bonuses)}</td>
+                    <td className="p-3 text-rose-700">{formatMoney(item.total_penalties)}</td>
+                    <td className="p-3 text-amber-700">{formatMoney(item.total_deductions)}</td>
+                    <td className="p-3 font-bold">{formatMoney(item.net_salary)}</td>
                   </tr>
                 ))
               )}
@@ -355,7 +362,7 @@ export function PayrollPage() {
                     {employees.find((e) => e.id === adj.employee_id)?.full_name || '—'}
                   </td>
                   <td className="p-3">{t.statuses[adj.adjustment_type]}</td>
-                  <td className="p-3">{adj.amount}</td>
+                  <td className="p-3">{formatMoney(adj.amount)}</td>
                   <td className="p-3">{adj.reason}</td>
                   <td className="p-3">{adj.effective_date}</td>
                 </tr>

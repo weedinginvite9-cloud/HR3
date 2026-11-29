@@ -8,6 +8,7 @@ export interface Company {
   id: string;
   name: string;
   code: string;
+  timezone: string;
   created_at: string;
 }
 

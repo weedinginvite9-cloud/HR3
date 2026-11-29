@@ -2,7 +2,7 @@ export type Locale = 'ar' | 'en';
 
 export const translations = {
   ar: {
-    appTitle: 'نظام إدارة الموارد البشرية',
+    appTitle: 'نظام الإدارة',
     nav: {
       dashboard: 'لوحة التحكم',
       employees: 'الموظفون والأقسام',
@@ -63,7 +63,7 @@ export const translations = {
     },
   },
   en: {
-    appTitle: 'HR Management System',
+    appTitle: 'Management System',
     nav: {
       dashboard: 'Dashboard',
       employees: 'Employees & Depts',
