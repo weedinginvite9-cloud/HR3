@@ -18,6 +18,10 @@ export function AuthPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [signupType, setSignupType] = useState<'employee' | 'company'>('employee');
+  const [fullName, setFullName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [companyCode, setCompanyCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -26,6 +30,10 @@ export function AuthPage() {
     e.preventDefault();
     setError(null);
     setSuccessMessage(null);
+    if (mode === 'signup' && signupType === 'company' && (!fullName.trim() || !companyName.trim() || !companyCode.trim())) {
+      setError(locale === 'ar' ? 'اكمل الاسم واسم الشركة ورمز الشركة.' : 'Fill in your name, company name, and company code.');
+      return;
+    }
     if (mode === 'signup' && password !== confirmPassword) {
       setError(locale === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.');
       return;
@@ -34,15 +42,22 @@ export function AuthPage() {
 
     try {
       if (mode === 'signup') {
+        const isCompanySignup = signupType === 'company';
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim().toLowerCase(),
           password,
+          options: {
+            emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).toString(),
+            data: isCompanySignup
+              ? { signup_mode: 'company', full_name: fullName.trim(), company_name: companyName.trim(), company_code: companyCode.trim().toUpperCase(), locale }
+              : { signup_mode: 'employee', locale },
+          },
         });
         if (signUpError) throw signUpError;
         setSuccessMessage(
           data.session
-            ? (locale === 'ar' ? 'تم إنشاء الحساب. جارٍ ربطه بدعوة الموظف.' : 'Account created. Linking your employee invitation.')
-            : (locale === 'ar' ? 'تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيده، ثم ارجع وسجّل الدخول بنفس البريد.' : 'Account created. Check your email to confirm it, then return and sign in.')
+            ? (isCompanySignup ? (locale === 'ar' ? 'تم إنشاء الحساب. جارٍ تجهيز الشركة.' : 'Account created. Setting up your company.') : (locale === 'ar' ? 'تم إنشاء الحساب. جارٍ ربطه بدعوة الموظف.' : 'Account created. Linking your employee invitation.'))
+            : (locale === 'ar' ? 'تم إنشاء الحساب. افتح رسالة التأكيد في بريدك، وسيتم تحويلك للموقع لإكمال تسجيل الشركة.' : 'Account created. Open the confirmation email to return to the site and finish company registration.')
         );
       } else {
         const { error: signInErr } = await supabase.auth.signInWithPassword({
@@ -105,7 +120,7 @@ export function AuthPage() {
           </button>
         </div>
 
-        <h1 className="text-lg font-bold text-slate-800 mb-4">{mode === 'login' ? t.auth.login : (locale === 'ar' ? 'إنشاء حساب موظف' : 'Create employee account')}</h1>
+        <h1 className="text-lg font-bold text-slate-800 mb-4">{mode === 'login' ? t.auth.login : (locale === 'ar' ? (signupType === 'company' ? 'تسجيل شركة جديدة' : 'إنشاء حساب') : (signupType === 'company' ? 'Register company' : 'Create account'))}</h1>
 
         {error && (
           <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
@@ -153,7 +168,19 @@ export function AuthPage() {
           </div>
 
           {mode === 'signup' && (
-            <div>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setSignupType('employee')} className={`py-2 rounded-lg border text-sm font-medium ${signupType === 'employee' ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600'}`}>{locale === 'ar' ? 'حساب موظف' : 'Employee account'}</button>
+                <button type="button" onClick={() => setSignupType('company')} className={`py-2 rounded-lg border text-sm font-medium ${signupType === 'company' ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600'}`}>{locale === 'ar' ? 'تسجيل شركة' : 'Register company'}</button>
+              </div>
+              {signupType === 'company' && (
+                <div className="space-y-3">
+                  <div><label className="block text-sm font-medium text-slate-700 mb-1">{locale === 'ar' ? 'اسم المسؤول' : 'Admin full name'}</label><input required value={fullName} onChange={e => setFullName(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" /></div>
+                  <div><label className="block text-sm font-medium text-slate-700 mb-1">{locale === 'ar' ? 'اسم الشركة' : 'Company name'}</label><input required value={companyName} onChange={e => setCompanyName(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" /></div>
+                  <div><label className="block text-sm font-medium text-slate-700 mb-1">{locale === 'ar' ? 'رمز الشركة (اختياري داخليًا، مطلوب للتسجيل)' : 'Company code'}</label><input required minLength={2} value={companyCode} onChange={e => setCompanyCode(e.target.value.toUpperCase())} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm uppercase" /></div>
+                </div>
+              )}
+              <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 {locale === 'ar' ? 'تأكيد كلمة المرور' : 'Confirm password'}
               </label>
@@ -168,6 +195,7 @@ export function AuthPage() {
                   className="w-full ps-9 pe-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm"
                 />
               </div>
+            </div>
             </div>
           )}
 
