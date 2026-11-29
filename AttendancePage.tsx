@@ -34,29 +34,22 @@ export function AttendancePage() {
 
   const handleCheckIn = async () => {
     if (!company || !employee) return;
-    const today = new Date().toISOString().slice(0, 10);
-    await supabase.from('attendance_logs').upsert(
-      {
-        company_id: company.id,
-        employee_id: employee.id,
-        work_date: today,
-        check_in: new Date().toISOString(),
-        status: 'missing_punch',
-      },
-      { onConflict: 'employee_id,work_date' }
-    );
-    loadData();
+    const { error } = await supabase.rpc('employee_check_in');
+    if (error) {
+      window.alert(locale === 'ar' ? `تعذر تسجيل الحضور: ${error.message}` : `Check-in failed: ${error.message}`);
+      return;
+    }
+    await loadData();
   };
 
   const handleCheckOut = async () => {
     if (!employee) return;
-    const today = new Date().toISOString().slice(0, 10);
-    await supabase
-      .from('attendance_logs')
-      .update({ check_out: new Date().toISOString(), status: 'present' })
-      .eq('employee_id', employee.id)
-      .eq('work_date', today);
-    loadData();
+    const { error } = await supabase.rpc('employee_check_out');
+    if (error) {
+      window.alert(locale === 'ar' ? `تعذر تسجيل الانصراف: ${error.message}` : `Check-out failed: ${error.message}`);
+      return;
+    }
+    await loadData();
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
