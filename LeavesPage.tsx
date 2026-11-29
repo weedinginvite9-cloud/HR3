@@ -255,7 +255,7 @@ export function LeavesPage() {
                   <td className="p-3 text-xs">{req.start_date} → {req.end_date}</td>
                   <td className="p-3">{req.days_count}</td>
                   <td className="p-3">
-                    {req.medical_certificate_path ? (
+                    {req.medical_certificate_path && (isHr || req.employee_id === employee?.id) ? (
                       <button type="button" onClick={() => openCertificate(req.medical_certificate_path!)} className="inline-flex items-center gap-1 text-indigo-600 hover:underline">
                         <FileText className="w-4 h-4" />{locale === 'ar' ? 'عرض' : 'View'}
                       </button>
