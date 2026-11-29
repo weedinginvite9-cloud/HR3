@@ -6,6 +6,7 @@ import { AttendanceLog, AttendanceStatus, Employee } from './database';
 
 export function AttendancePage() {
   const { profile, company, employee, t, locale } = useAuth();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: company?.timezone || 'Africa/Cairo' }).format(new Date());
   const isHrOrManager = profile?.role === 'hr' || profile?.role === 'manager';
 
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
@@ -13,7 +14,7 @@ export function AttendancePage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [manualForm, setManualForm] = useState({
     employee_id: '',
-    work_date: new Date().toISOString().slice(0, 10),
+    work_date: today,
     status: 'present' as AttendanceStatus,
     late_minutes: 0,
     notes: '',
@@ -55,7 +56,7 @@ export function AttendancePage() {
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!company || !manualForm.employee_id) return;
-    await supabase.from('attendance_logs').upsert(
+    const { error } = await supabase.from('attendance_logs').upsert(
       {
         company_id: company.id,
         employee_id: manualForm.employee_id,
@@ -66,8 +67,12 @@ export function AttendancePage() {
       },
       { onConflict: 'employee_id,work_date' }
     );
-    setManualForm({ ...manualForm, late_minutes: 0, notes: '' });
-    loadData();
+    if (error) {
+      window.alert((locale === 'ar' ? 'تعذر حفظ سجل الحضور: ' : 'Could not save attendance: ') + error.message);
+      return;
+    }
+    setManualForm({ ...manualForm, work_date: today, late_minutes: 0, notes: '' });
+    await loadData();
   };
 
   const filtered = statusFilter === 'all' ? logs : logs.filter((l) => l.status === statusFilter);
