@@ -92,11 +92,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       if (nextSession?.user?.id) {
-        loadUserContext(nextSession.user.id);
+        // Supabase auth callbacks run while its auth lock is held. Defer database
+        // and RPC work until after the callback returns to avoid lock deadlocks.
+        const userId = nextSession.user.id;
+        setLoading(true);
+        window.setTimeout(() => {
+          void loadUserContext(userId).finally(() => setLoading(false));
+        }, 0);
       } else {
         setProfile(null);
         setCompany(null);
         setEmployee(null);
+        setLoading(false);
       }
     });
 
